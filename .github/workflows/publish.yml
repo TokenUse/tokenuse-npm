@@ -79,7 +79,16 @@ jobs:
         if: steps.mode.outputs.SHOULD_PUBLISH == 'true'
         env:
           PKG_VERSION: ${{ steps.version.outputs.VERSION }}
-        run: git diff --exit-code "refs/tags/npm-v$PKG_VERSION" HEAD -- packages/cli
+        run: |
+          tag="npm-v$PKG_VERSION"
+          # A packaging-only correction to an unpublished version has its own
+          # immutable tag. The native binary still comes from the original release.
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" == "$tag"-r* ]]; then
+            revision="${GITHUB_REF_NAME#"$tag"-r}"
+            [[ "$revision" =~ ^[1-9][0-9]*$ ]]
+            tag="$GITHUB_REF_NAME"
+          fi
+          git diff --exit-code "refs/tags/$tag" HEAD -- packages/cli
 
       - name: Build package
         working-directory: packages/cli

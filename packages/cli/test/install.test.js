@@ -8,7 +8,6 @@ import { join } from 'path';
 import { spawn, spawnSync } from 'child_process';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { create } from 'tar';
 import * as nodeCrypto from 'crypto';
 
 const packageJson = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
@@ -51,16 +50,20 @@ function platformName() {
   return `${osName}_${archName}`;
 }
 
-async function buildTarball(root) {
+async function buildTarball(root, { includeBinary = true } = {}) {
   const platform = platformName();
   const dirName = `tokenuse_${version}_${platform}`;
   const fixtureDir = join(root, dirName);
   await mkdir(fixtureDir, { recursive: true });
-  await writeFile(join(fixtureDir, 'tokenuse'), '#!/bin/sh\necho "TokenUse fixture"\n', { mode: 0o755 });
+  await writeFile(join(fixtureDir, 'README.md'), 'TokenUse fixture documentation');
+  if (includeBinary) {
+    await writeFile(join(fixtureDir, 'tokenuse'), '#!/bin/sh\necho "TokenUse fixture"\n', { mode: 0o755 });
+  }
 
   const tarballName = `${dirName}.tar.gz`;
   const tarballPath = join(root, tarballName);
-  await create({ gzip: true, cwd: root, file: tarballPath }, [dirName]);
+  const archive = spawnSync('tar', ['-czf', tarballPath, '-C', root, dirName]);
+  assert.equal(archive.status, 0, archive.stderr?.toString());
   const hash = createHash('sha256').update(await readFile(tarballPath)).digest('hex');
 
   return { platform, tarballName, tarballPath, hash };
@@ -398,10 +401,31 @@ test('installer extracts verified fixture binary', async () => {
         assert.match(result.stdout, /Signature verified/);
         const installed = await stat(join(binaryDir, 'tokenuse'));
         assert.equal(Boolean(installed.mode & 0o111), true);
+        assert.equal(await readFile(join(binaryDir, 'README.md'), 'utf8'), 'TokenUse fixture documentation');
       },
       undefined,
       signed.signature,
     );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('an incomplete signed release preserves the installed executable', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'tokenuse-install-'));
+  try {
+    const fixture = await buildTarball(root, { includeBinary: false });
+    const checksums = `${fixture.hash}  ${fixture.tarballName}\n`;
+    const signed = makeMinisignFixture(Buffer.from(checksums, 'utf8'), 'installer fixture');
+    const binaryDir = join(root, 'bin');
+    await mkdir(binaryDir);
+    await writeFile(join(binaryDir, 'tokenuse'), 'previous executable');
+    await withFixtureServer(checksums, fixture.tarballPath, async (baseUrl) => {
+      const result = await runInstaller(baseUrl, binaryDir, { TOKENUSE_MINISIGN_PUBKEY: signed.publicKey });
+      assert.notEqual(result.code, 0);
+      assert.match(result.stderr, /missing the TokenUse executable/);
+      assert.equal(await readFile(join(binaryDir, 'tokenuse'), 'utf8'), 'previous executable');
+    }, undefined, signed.signature);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

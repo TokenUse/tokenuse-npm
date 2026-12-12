@@ -14,7 +14,7 @@ const common = {
   platform: 'node',
   target: 'node18',
   format: 'esm',
-  external: ['tar'],
+  external: ['tar-stream'],
   define: {
     __PKG_VERSION__: JSON.stringify(pkg.version)
   },

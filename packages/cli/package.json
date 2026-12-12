@@ -60,7 +60,7 @@
     "arm64"
   ],
   "dependencies": {
-    "tar": "^7.0.0"
+    "tar-stream": "^3.3.0"
   },
   "devDependencies": {
     "esbuild": "^0.28.1"

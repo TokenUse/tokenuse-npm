@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'fs/promises';
+import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { spawnSync } from 'child_process';
@@ -11,6 +11,7 @@ async function withPackageFixture(fn) {
   const root = await mkdtemp(join(tmpdir(), 'tokenuse-bin-'));
   try {
     await mkdir(join(root, 'bin'), { recursive: true });
+    await copyFile(new URL('../package.json', import.meta.url), join(root, 'package.json'));
     await writeFile(join(root, 'bin', 'tokenuse.js'), wrapperSource, { mode: 0o755 });
     await fn(root);
   } finally {

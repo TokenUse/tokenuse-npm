@@ -1,8 +1,10 @@
-import { existsSync, mkdirSync, createWriteStream, chmodSync, unlinkSync, createReadStream } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, createWriteStream, chmodSync, unlinkSync, createReadStream, renameSync, rmSync } from 'fs';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import { createHash, createPublicKey, verify as ed25519Verify } from 'crypto';
-import { extract } from 'tar';
+import { pipeline } from 'node:stream/promises';
+import { createGunzip } from 'node:zlib';
+import tar from 'tar-stream';
 import http from 'http';
 import https from 'https';
 import tls from 'tls';
@@ -546,7 +548,16 @@ async function install() {
   // Create binary directory
   mkdirSync(BINARY_DIR, { recursive: true });
 
-  const tarballPath = join(BINARY_DIR, 'tokenuse.tar.gz');
+  const stagingDir = mkdtempSync(join(BINARY_DIR, '.install-'));
+  try {
+    await installRelease(platform, stagingDir);
+  } finally {
+    rmSync(stagingDir, { recursive: true, force: true });
+  }
+}
+
+async function installRelease(platform, stagingDir) {
+  const tarballPath = join(stagingDir, 'tokenuse.tar.gz');
   const downloadUrl = getDownloadUrl(VERSION);
 
   // Download tarball
@@ -676,20 +687,30 @@ async function install() {
 
   // Extract tarball
   console.log('Extracting...');
-  await extract({
-    file: tarballPath,
-    cwd: BINARY_DIR,
-    strip: 1 // Remove the top-level directory from the archive
-  });
-
-  // Set executable permission
-  const binaryPath = join(BINARY_DIR, 'tokenuse');
-  if (existsSync(binaryPath)) {
-    chmodSync(binaryPath, 0o755);
+  const prefix = `tokenuse_${VERSION}_${platform.platform}/`;
+  const documents = ['LICENSE', 'README.md', 'THIRD-PARTY-NOTICES.txt'];
+  const contents = new Map(['tokenuse', ...documents]
+    .map(name => [prefix + name, name]));
+  const archive = tar.extract();
+  async function writeFiles() {
+    for await (const entry of archive) {
+      const name = contents.get(entry.header.name);
+      if (name && entry.header.type === 'file' && entry.header.size > 0) {
+        await pipeline(entry, createWriteStream(join(stagingDir, name), { flags: 'wx' }));
+      } else {
+        entry.resume();
+      }
+    }
   }
-
-  // Cleanup
-  removeFileQuietly(tarballPath);
+  await Promise.all([writeFiles(), pipeline(createReadStream(tarballPath), createGunzip(), archive)]);
+  const binaryPath = join(stagingDir, 'tokenuse');
+  if (!existsSync(binaryPath)) throw new Error('Release archive is missing the TokenUse executable');
+  chmodSync(binaryPath, 0o755);
+  for (const name of documents) {
+    const file = join(stagingDir, name);
+    if (existsSync(file)) renameSync(file, join(BINARY_DIR, name));
+  }
+  renameSync(binaryPath, join(BINARY_DIR, 'tokenuse'));
 
   console.log('TokenUse CLI installed successfully!');
   console.log('');

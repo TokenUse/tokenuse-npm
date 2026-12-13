@@ -85,10 +85,11 @@ If the binary download cannot reach GitHub Releases, the installer prints which 
 Checksum verification remains required. Do not place a binary manually unless its SHA-256 matches the published `checksums.txt` for the same release.
 
 ```bash
-VERSION=0.4.7
 PLATFORM=darwin_arm64 # darwin_amd64, linux_amd64, or linux_arm64
 
 npm install -g tokenuse --ignore-scripts
+PKG_ROOT="$(npm root -g)/tokenuse"
+VERSION="$(node -p 'require(process.argv[1]).version' "$PKG_ROOT/package.json")"
 
 curl -fsSLO "https://github.com/tokenuse/tokenuse/releases/download/v${VERSION}/tokenuse_${VERSION}_${PLATFORM}.tar.gz"
 curl -fsSLO "https://github.com/tokenuse/tokenuse/releases/download/v${VERSION}/checksums.txt"
@@ -97,7 +98,6 @@ EXPECTED="$(awk -v file="tokenuse_${VERSION}_${PLATFORM}.tar.gz" '$2 == file { p
 ACTUAL="$(shasum -a 256 "tokenuse_${VERSION}_${PLATFORM}.tar.gz" | awk '{ print $1 }')"
 test -n "$EXPECTED" && test "$EXPECTED" = "$ACTUAL"
 
-PKG_ROOT="$(npm root -g)/tokenuse"
 mkdir -p "$PKG_ROOT/.tokenuse/bin"
 tar -xzf "tokenuse_${VERSION}_${PLATFORM}.tar.gz" --strip-components=1 -C "$PKG_ROOT/.tokenuse/bin"
 chmod +x "$PKG_ROOT/.tokenuse/bin/tokenuse"

@@ -26,13 +26,13 @@ jobs:
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           # Node 24 includes an npm CLI with trusted-publisher support.
           node-version: '24'
-          registry-url: 'https://registry.npmjs.org'
 
       - name: Get version from tag
         id: version
@@ -116,11 +116,8 @@ jobs:
       - name: Publish to npm
         if: steps.mode.outputs.SHOULD_PUBLISH == 'true'
         working-directory: packages/cli
-        run: npm publish --access public --provenance
-        env:
-          # npm first authenticates the GitHub workflow through OIDC. Accounts
-          # still using a granular publish token can supply it for this step.
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        # npm exchanges the GitHub OIDC identity for this workflow at publish time.
+        run: npm publish --registry=https://registry.npmjs.org --access public --provenance
 
       - name: Validation-only summary
         if: steps.mode.outputs.SHOULD_PUBLISH != 'true'
